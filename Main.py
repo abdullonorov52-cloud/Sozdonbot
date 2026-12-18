@@ -1,226 +1,226 @@
 import os
-import json
-import logging
-import datetime
-from zoneinfo import ZoneInfo
+import sqlite3
+import requests
+from flask import Flask, request
 
-from telegram import (
-    Update, InlineKeyboardButton, InlineKeyboardMarkup,
-    WebAppInfo
-)
-from telegram.ext import (
-    Application, CommandHandler, CallbackQueryHandler,
-    ContextTypes
-)
+app = Flask(__name__)
 
-logging.basicConfig(level=logging.INFO)
-
-TOKEN = os.getenv("BOT_TOKEN")
+TOKEN = os.environ["BOT_TOKEN"]
+API = f"https://api.telegram.org/bot{TOKEN}"
 CHANNEL = "@matrang_n_011"
 GAME_URL = "https://sozdon-game.onrender.com"
-STICKER_ID = os.getenv("STICKER_FILE_ID", "")
 
-DB_FILE = "users.json"
-TZ = ZoneInfo("Asia/Tashkent")
-
-TEXT = {
+LANGUAGES = {
     "uz": {
-        "welcome": "🎉 SO‘ZDON botimizga xush kelibsiz!\n\nBu yerda sizni qiziqarli so‘z o‘yinlari kutmoqda. Zerikmaysiz! 😍❄️",
-        "join": "📢 O‘yinni boshlash uchun kanalimizga a’zo bo‘ling!",
-        "check": "A’zolikni tekshirish",
-        "not_joined": "❌ Siz hali kanalga a’zo bo‘lmagansiz.",
-        "ready": "✅ A’zolik tasdiqlandi! Endi o‘ynashingiz mumkin.",
+        "welcome": "🎉 SO‘ZDON botimizga xush kelibsiz! Bu yerda sizni qiziqarli so‘z o‘yinlari kutmoqda. Zerikmaysiz! 😍❄️",
+        "join": "📢 O‘yinni boshlash uchun kanalimizga a’zo bo‘ling.",
+        "check": "✅ A’zolikni tekshirish",
         "play": "🎮 O‘yin o‘ynash",
-        "daily": "☀️ Salom, {name}! Xayrli kun!\n\n🎮 Bugun ham SO‘ZDON o‘ynaydigan kun! Olg‘a! 🚀"
+        "not_joined": "❌ Avval kanalga a’zo bo‘ling!",
+        "daily": "☀️ Salom, {name}! Xayrli kun! 🎮 Bugun ham SO‘ZDON o‘ynaydigan kun! Olg‘a! 🚀",
+        "profile": "👤 Profil",
+        "results": "🏆 Natijalar"
     },
     "tj": {
-        "welcome": "🎉 Ба SO‘ZDON хуш омадед!\n\nДар ин ҷо шуморо бозиҳои шавқовари калима интизоранд. Зиқ намешавед! 😍❄️",
-        "join": "📢 Барои оғози бозӣ ба канали мо ҳамроҳ шавед!",
-        "check": "Санҷидани обуна",
-        "not_joined": "❌ Шумо ҳанӯз ба канал ҳамроҳ нашудаед.",
-        "ready": "✅ Обуна тасдиқ шуд! Акнун метавонед бозӣ кунед.",
+        "welcome": "🎉 Ба SO‘ZDON хуш омадед! Дар ин ҷо шуморо бозиҳои ҷолиби калима интизоранд! ❄️",
+        "join": "📢 Барои оғоз ба канал ҳамроҳ шавед.",
+        "check": "✅ Санҷидани обуна",
         "play": "🎮 Бозӣ кардан",
-        "daily": "☀️ Салом, {name}! Рӯзи хуш!\n\n🎮 Имрӯз ҳам рӯзи бозии SO‘ZDON аст! Ба пеш! 🚀"
+        "not_joined": "❌ Аввал ба канал ҳамроҳ шавед!",
+        "daily": "☀️ Салом, {name}! Рӯзи хуш! 🎮 Имрӯз ҳам рӯзи бозии SO‘ZDON аст! 🚀",
+        "profile": "👤 Профил",
+        "results": "🏆 Натиҷаҳо"
     },
     "ru": {
-        "welcome": "🎉 Добро пожаловать в SO‘ZDON!\n\nВас ждут интересные словесные игры. Скучать не придётся! 😍❄️",
-        "join": "📢 Чтобы начать игру, подпишитесь на наш канал!",
-        "check": "Проверить подписку",
-        "not_joined": "❌ Вы ещё не подписались на канал.",
-        "ready": "✅ Подписка подтверждена! Теперь можно играть.",
+        "welcome": "🎉 Добро пожаловать в SO‘ZDON! Вас ждут интересные словесные игры! ❄️",
+        "join": "📢 Подпишитесь на канал, чтобы начать игру.",
+        "check": "✅ Проверить подписку",
         "play": "🎮 Играть",
-        "daily": "☀️ Привет, {name}! Хорошего дня!\n\n🎮 Сегодня отличный день для SO‘ZDON! Вперёд! 🚀"
+        "not_joined": "❌ Сначала подпишитесь на канал!",
+        "daily": "☀️ Привет, {name}! Хорошего дня! 🎮 Пора играть в SO‘ZDON! 🚀",
+        "profile": "👤 Профиль",
+        "results": "🏆 Результаты"
     },
     "en": {
-        "welcome": "🎉 Welcome to SO‘ZDON!\n\nFun word games are waiting for you. You won't get bored! 😍❄️",
-        "join": "📢 Join our channel to start playing!",
-        "check": "Check subscription",
-        "not_joined": "❌ You haven't joined the channel yet.",
-        "ready": "✅ Subscription confirmed! You can play now.",
-        "play": "🎮 Play game",
-        "daily": "☀️ Hello, {name}! Have a wonderful day!\n\n🎮 Today is another great day to play SO‘ZDON! Let's go! 🚀"
+        "welcome": "🎉 Welcome to SO‘ZDON! Interesting word games are waiting for you! ❄️",
+        "join": "📢 Join our channel to start playing.",
+        "check": "✅ Check subscription",
+        "play": "🎮 Play",
+        "not_joined": "❌ Please join the channel first!",
+        "daily": "☀️ Hello, {name}! Have a great day! 🎮 Time to play SO‘ZDON! 🚀",
+        "profile": "👤 Profile",
+        "results": "🏆 Results"
     }
 }
 
-def load_users():
-    try:
-        with open(DB_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except:
-        return {}
+def db():
+    con = sqlite3.connect("sozdon.db")
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            user_id INTEGER PRIMARY KEY,
+            name TEXT,
+            lang TEXT,
+            points INTEGER DEFAULT 0
+        )
+    """)
+    return con
 
-def save_users(users):
-    with open(DB_FILE, "w", encoding="utf-8") as f:
-        json.dump(users, f, ensure_ascii=False, indent=2)
+def send(chat_id, text, keyboard=None):
+    data = {"chat_id": chat_id, "text": text}
+    if keyboard:
+        data["reply_markup"] = keyboard
+    requests.post(API + "/sendMessage", json=data, timeout=20)
 
-def language_buttons():
-    return InlineKeyboardMarkup([
-        [
-            InlineKeyboardButton("🇺🇿 O‘zbekcha", callback_data="lang_uz"),
-            InlineKeyboardButton("🇹🇯 Тоҷикӣ", callback_data="lang_tj")
-        ],
-        [
-            InlineKeyboardButton("🇷🇺 Русский", callback_data="lang_ru"),
-            InlineKeyboardButton("🇬🇧 English", callback_data="lang_en")
+def language_keyboard():
+    return {
+        "inline_keyboard": [
+            [{"text": "🇺🇿 O‘zbekcha", "callback_data": "lang_uz"}],
+            [{"text": "🇹🇯 Тоҷикӣ", "callback_data": "lang_tj"}],
+            [{"text": "🇷🇺 Русский", "callback_data": "lang_ru"}],
+            [{"text": "🇬🇧 English", "callback_data": "lang_en"}]
         ]
-    ])
+    }
 
-def channel_buttons(lang):
-    return InlineKeyboardMarkup([
-        [InlineKeyboardButton("📢 Kanalga qo‘shilish", url="https://t.me/matrang_n_011")],
-        [InlineKeyboardButton(TEXT[lang]["check"], callback_data="check")]
-    ])
-
-def game_button(lang):
-    return InlineKeyboardMarkup([[
-        InlineKeyboardButton(
-            TEXT[lang]["play"],
-            web_app=WebAppInfo(url=GAME_URL)
-        )
-    ]])
-
-async def daily_message(context: ContextTypes.DEFAULT_TYPE):
-    user_id = str(context.job.data)
-    users = load_users()
-    user = users.get(user_id)
-
-    if not user:
-        return
-
-    lang = user.get("lang", "uz")
-    name = user.get("name", "Do‘stim")
-
+def is_member(user_id):
     try:
-        await context.bot.send_message(
-            chat_id=int(user_id),
-            text=TEXT[lang]["daily"].format(name=name)
-        )
-    except Exception as e:
-        logging.warning("Daily message failed: %s", e)
+        r = requests.get(
+            API + "/getChatMember",
+            params={"chat_id": CHANNEL, "user_id": user_id},
+            timeout=15
+        ).json()
 
-def schedule_daily(app, user_id):
-    app.job_queue.run_daily(
-        daily_message,
-        time=datetime.time(9, 0, tzinfo=TZ),
-        data=int(user_id),
-        name=f"daily_{user_id}",
-        job_kwargs={"misfire_grace_time": 3600}
-    )
+        if not r.get("ok"):
+            return False
 
-async def post_init(app):
-    users = load_users()
-    for user_id in users:
-        schedule_daily(app, user_id)
+        status = r["result"]["status"]
+        return status in ["member", "administrator", "creator"]
+    except:
+        return False
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text(
-        "🌐 Tilni tanlang / Забони худро интихоб кунед / Choose your language:",
-        reply_markup=language_buttons()
-    )
+def show_join(chat_id, lang):
+    t = LANGUAGES[lang]
+    keyboard = {
+        "inline_keyboard": [
+            [{"text": "📢 Kanalga kirish", "url": "https://t.me/matrang_n_011"}],
+            [{"text": t["check"], "callback_data": "check"}]
+        ]
+    }
+    send(chat_id, t["join"], keyboard)
 
-async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    await query.answer()
+def main_menu(chat_id, lang):
+    t = LANGUAGES[lang]
+    keyboard = {
+        "inline_keyboard": [
+            [{"text": t["play"], "web_app": {"url": GAME_URL}}],
+            [
+                {"text": t["profile"], "callback_data": "profile"},
+                {"text": t["results"], "callback_data": "results"}
+            ],
+            [{"text": "🌐 Tilni o‘zgartirish", "callback_data": "change_lang"}]
+        ]
+    }
+    send(chat_id, t["welcome"], keyboard)
 
-    users = load_users()
-    user_id = str(query.from_user.id)
+@app.route("/", methods=["GET"])
+def home():
+    return "SOZDON BOT IS WORKING!"
 
-    if query.data.startswith("lang_"):
-        lang = query.data.replace("lang_", "")
-        users[user_id] = {
-            "lang": lang,
-            "name": query.from_user.first_name or "Do‘stim"
-        }
-        save_users(users)
-        schedule_daily(context.application, user_id)
+@app.route("/webhook", methods=["POST"])
+def webhook():
+    update = request.json or {}
 
-        if STICKER_ID:
-            try:
-                await query.message.reply_sticker(STICKER_ID)
-            except Exception:
-                pass
+    if "message" in update:
+        msg = update["message"]
+        chat_id = msg["chat"]["id"]
+        user_id = msg["from"]["id"]
+        name = msg["from"].get("first_name", "Do‘st")
+        text = msg.get("text", "")
 
-        await query.message.reply_text(TEXT[lang]["welcome"])
-        await query.message.reply_text(
-            TEXT[lang]["join"],
-            reply_markup=channel_buttons(lang)
-        )
-        return
+        if text == "/start":
+            send(chat_id, "🌍 Tilni tanlang / Выберите язык:", language_keyboard())
 
-    user = users.get(user_id)
+    if "callback_query" in update:
+        q = update["callback_query"]
+        data = q["data"]
+        chat_id = q["message"]["chat"]["id"]
+        user = q["from"]
+        user_id = user["id"]
+        name = user.get("first_name", "Do‘st")
 
-    if not user:
-        await query.message.reply_text(
-            "Avval tilni tanlang:",
-            reply_markup=language_buttons()
-        )
-        return
+        requests.post(API + "/answerCallbackQuery",
+                      json={"callback_query_id": q["id"]},
+                      timeout=10)
 
-    lang = user["lang"]
-
-    if query.data == "check":
-        try:
-            member = await context.bot.get_chat_member(
-                CHANNEL, query.from_user.id
+        if data.startswith("lang_"):
+            lang = data.split("_")[1]
+            con = db()
+            con.execute(
+                "INSERT OR REPLACE INTO users (user_id,name,lang,points) VALUES (?, ?, ?, COALESCE((SELECT points FROM users WHERE user_id=?),0))",
+                (user_id, name, lang, user_id)
             )
-            if member.status in ["member", "administrator", "creator"]:
-                await query.message.reply_text(
-                    TEXT[lang]["ready"],
-                    reply_markup=game_button(lang)
-                )
+            con.commit()
+            con.close()
+            show_join(chat_id, lang)
+
+        elif data == "change_lang":
+            send(chat_id, "🌍 Tilni tanlang:", language_keyboard())
+
+        elif data == "check":
+            con = db()
+            row = con.execute(
+                "SELECT lang FROM users WHERE user_id=?", (user_id,)
+            ).fetchone()
+            con.close()
+
+            if not row:
+                send(chat_id, "Avval /start bosing.")
+                return "OK"
+
+            lang = row[0]
+            if is_member(user_id):
+                main_menu(chat_id, lang)
             else:
-                await query.answer(
-                    TEXT[lang]["not_joined"],
-                    show_alert=True
-                )
-        except Exception:
-            await query.answer(
-                "Kanal a'zoligini tekshirib bo‘lmadi.",
-                show_alert=True
-            )
+                send(chat_id, LANGUAGES[lang]["not_joined"])
+                show_join(chat_id, lang)
 
-async def main():
-    if not TOKEN:
-        raise RuntimeError("BOT_TOKEN sozlanmagan!")
+        elif data in ["profile", "results"]:
+            con = db()
+            row = con.execute(
+                "SELECT name,lang,points FROM users WHERE user_id=?",
+                (user_id,)
+            ).fetchone()
+            con.close()
 
-    app = (
-        Application.builder()
-        .token(TOKEN)
-        .post_init(post_init)
-        .build()
-    )
+            if row:
+                lang = row[1]
+                if not is_member(user_id):
+                    show_join(chat_id, lang)
+                    return "OK"
 
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(CallbackQueryHandler(buttons))
+                if data == "profile":
+                    send(chat_id, f"👤 {row[0]}\n🌍 {lang.upper()}\n🏆 {row[2]} ball")
+                else:
+                    send(chat_id, f"🏆 Jami to‘plangan ball: {row[2]}")
 
-    print("SO‘ZDON bot ishga tushdi!")
-    await app.initialize()
-    await app.start()
-    await app.updater.start_polling()
+    return "OK"
 
-    import asyncio
-    await asyncio.Event().wait()
+@app.route("/daily", methods=["GET"])
+def daily():
+    secret = os.environ.get("CRON_SECRET", "")
+    if not secret or request.args.get("key") != secret:
+        return "Forbidden", 403
+
+    con = db()
+    users = con.execute(
+        "SELECT user_id,name,lang FROM users"
+    ).fetchall()
+    con.close()
+
+    for user_id, name, lang in users:
+        if lang in LANGUAGES:
+            send(user_id, LANGUAGES[lang]["daily"].format(name=name))
+
+    return "Daily messages sent!"
 
 if __name__ == "__main__":
-    import asyncio
-    asyncio.run(main())
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)))
